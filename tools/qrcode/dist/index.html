@@ -141,6 +141,19 @@
     .scan-result .label {
       font-size: 11px; color: var(--vtc-fg-3); letter-spacing: 1px; margin-bottom: 6px;
     }
+    .scan-result .label {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .scan-result .actions { display: flex; align-items: center; gap: 4px; }
+    .scan-result .act {
+      padding: 4px 6px; border: 0; background: transparent;
+      color: var(--vtc-fg-3); font: inherit; font-size: 12px;
+      letter-spacing: normal; cursor: pointer; white-space: nowrap;
+    }
+    .scan-result .act:hover:not(:disabled) { color: var(--vtc-accent); }
+    .scan-result .act.clear:hover { color: var(--vtc-danger); }
+    .scan-result .act:focus-visible { outline: 2px solid var(--vtc-accent); outline-offset: 2px; }
+    .scan-result .act:disabled { opacity: 0.45; cursor: not-allowed; }
     .scan-result .value {
       font-size: 14px; color: var(--vtc-accent); word-break: break-all; line-height: 1.5;
     }
@@ -244,7 +257,13 @@
           <input type="file" id="fileInput" accept="image/*" onchange="decodeFromFile(event)"/>
         </div>
         <div class="scan-result" id="scanFileResult">
-          <div class="label">📋 识别结果</div>
+          <div class="label">
+            <span>📋 识别结果</span>
+            <span class="actions">
+              <button type="button" class="act clear" onclick="clearScanResult('scanFileResult', 'scanFileText')" aria-label="清空识别结果">清空</button>
+              <button type="button" class="act" id="scanFileTextCopy" onclick="copyScanResult('scanFileText')" aria-label="复制识别结果" disabled>复制</button>
+            </span>
+          </div>
           <div class="value" id="scanFileText"></div>
         </div>
       </div>
@@ -259,7 +278,13 @@
           <input type="file" id="cameraInput" accept="image/*" capture="environment" onchange="decodeFromCamera(event)"/>
         </div>
         <div class="scan-result" id="scanCamResult">
-          <div class="label">📋 识别结果</div>
+          <div class="label">
+            <span>📋 识别结果</span>
+            <span class="actions">
+              <button type="button" class="act clear" onclick="clearScanResult('scanCamResult', 'scanCamText')" aria-label="清空识别结果">清空</button>
+              <button type="button" class="act" id="scanCamTextCopy" onclick="copyScanResult('scanCamText')" aria-label="复制识别结果" disabled>复制</button>
+            </span>
+          </div>
           <div class="value" id="scanCamText"></div>
         </div>
       </div>
@@ -350,6 +375,58 @@
       currentQRCanvas = null
     }
 
+    // ====== 扫码结果操作 ======
+    function updateScanResult(resultId, textId, content, isError = false) {
+      $(resultId).classList.add('show')
+      $(textId).textContent = content
+      $(textId).className = isError ? 'value error' : 'value'
+      $(textId + 'Copy').disabled = isError || !content
+    }
+
+    function clearScanResult(resultId, textId) {
+      $(textId).textContent = ''
+      $(textId).className = 'value'
+      $(textId + 'Copy').disabled = true
+      $(resultId).classList.remove('show')
+    }
+
+    async function copyScanResult(textId) {
+      const result = $(textId)
+      const text = result.textContent
+      if (!text || result.classList.contains('error')) {
+        showToast('⚠️ 没有可复制的识别结果')
+        return
+      }
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        try {
+          await navigator.clipboard.writeText(text)
+          showToast('✅ 已复制')
+          return
+        } catch { /* 权限不足时尝试兼容复制 */ }
+      }
+      const activeElement = document.activeElement
+      const textarea = document.createElement('textarea')
+      textarea.value = text
+      textarea.readOnly = true
+      textarea.style.position = 'fixed'
+      textarea.style.left = '-9999px'
+      document.body.appendChild(textarea)
+      try {
+        textarea.focus({ preventScroll: true })
+        textarea.select()
+        textarea.setSelectionRange(0, text.length)
+        if (!document.execCommand('copy')) throw new Error('Copy failed')
+        showToast('✅ 已复制')
+      } catch {
+        showToast('⚠️ 复制失败，请手动选择复制')
+      } finally {
+        textarea.remove()
+        if (activeElement && typeof activeElement.focus === 'function') {
+          activeElement.focus({ preventScroll: true })
+        }
+      }
+    }
+
     // ====== 扫码 —— 上传图片 ======
     function decodeFromFile(event) {
       decodeImage(event, 'scanFileResult', 'scanFileText')
@@ -423,17 +500,11 @@
 
           const code = tryDecode(canvas, ctx, w, h)
 
-          const result = $(resultId)
-          const text = $(textId)
-          result.classList.add('show')
-
           if (code) {
-            text.textContent = code.data
-            text.className = 'value'
+            updateScanResult(resultId, textId, code.data)
             showToast('✅ 识别成功！')
           } else {
-            text.textContent = '❌ 未能识别二维码'
-            text.className = 'value error'
+            updateScanResult(resultId, textId, '❌ 未能识别二维码', true)
             showToast('⚠️ 未识别到二维码')
           }
         }
@@ -527,11 +598,7 @@
       const code = tryDecode(canvas, ctx, w, h)
 
       if (code) {
-        const result = $('scanCamResult')
-        const text = $('scanCamText')
-        result.classList.add('show')
-        text.textContent = code.data
-        text.className = 'value'
+        updateScanResult('scanCamResult', 'scanCamText', code.data)
         stopCamera()
         $('cameraBtn').textContent = '📷 重新扫码'
         showToast('✅ 识别成功！')

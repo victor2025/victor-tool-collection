@@ -119,6 +119,24 @@
     .group-head .gname { font-size: 14px; font-weight: 700; color: var(--fg); letter-spacing: .5px; }
     .group-head .gcount { font-size: 12px; color: var(--muted); }
 
+    .thumb-fail {
+      position: absolute; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 8px;
+      background: var(--surface-3); color: var(--muted-2); font-size: 12px;
+    }
+    .sheet-fail {
+      width: 100%; display: flex; flex-direction: column; align-items: center;
+      justify-content: center; gap: 10px; padding: 70px 20px;
+      background: var(--surface-3); border: 1px dashed var(--border-3);
+      border-radius: 6px; color: var(--muted-2); font-size: 13px;
+    }
+    .retry-btn {
+      padding: 7px 14px; border-radius: 8px; cursor: pointer; font-size: 13px;
+      background: var(--surface-2); border: 1px solid var(--border-3); color: var(--fg);
+    }
+    .retry-btn:hover { border-color: var(--accent); color: var(--accent-strong); }
+    .retry-btn:disabled { opacity: .55; cursor: not-allowed; }
+
     .empty { text-align: center; padding: 60px 20px; color: var(--muted-3); font-size: 14px; line-height: 2; }
     .empty .big { font-size: 34px; margin-bottom: 10px; }
 
@@ -479,11 +497,38 @@
     } catch (e) { /* 忽略 */ }
   }
 
+  // 封面加载失败：缩略图区域显示「刷新」，只重拉这一张
+  function attachCoverRetry(card, img) {
+    img.addEventListener('error', () => {
+      if (card.querySelector('.thumb-fail')) return;
+      const thumb = card.querySelector('.thumb');
+      const box = document.createElement('div');
+      box.className = 'thumb-fail';
+      const label = document.createElement('div');
+      label.textContent = '封面加载失败';
+      const btn = document.createElement('button');
+      btn.className = 'retry-btn';
+      btn.textContent = '\u27f3 \u5237\u65b0';
+      btn.addEventListener('click', ev => {
+        ev.stopPropagation();
+        btn.disabled = true; btn.textContent = '\u52a0\u8f7d\u4e2d\u2026';
+        const raw = img.dataset.src || img.src;
+        img.onload = () => { box.remove(); img.style.display = ''; };
+        img.onerror = () => { btn.disabled = false; btn.textContent = '\u27f3 \u5237\u65b0'; };
+        img.style.display = 'none';
+        img.src = raw + (raw.includes('?') ? '&' : '?') + 'r=' + Date.now();
+      });
+      box.appendChild(label);
+      box.appendChild(btn);
+      thumb.appendChild(box);
+    });
+  }
+
   function makeCard(it) {
     const card = document.createElement('div');
     card.className = 'card';
     const cover = it.cover
-      ? '<img src="' + esc(it.cover) + '" alt="" referrerpolicy="no-referrer" loading="lazy"/>'
+      ? '<img class="cover" data-src="' + esc(it.cover) + '" src="' + esc(it.cover) + '" alt="" referrerpolicy="no-referrer" loading="lazy"/>'
       : '<div class="noimg">🎼</div>';
     card.innerHTML =
       '<div class="del" title="删除整份">🗑</div>' +
@@ -500,6 +545,9 @@
       if (ev.target.classList.contains('del')) return;
       openViewer(it);
     });
+    const coverImg = card.querySelector('.thumb img.cover');
+    if (coverImg) attachCoverRetry(card, coverImg);
+
     card.querySelector('.del').addEventListener('click', async ev => {
       ev.stopPropagation();
       if (!confirm('删除「' + it.title + '」及其所有图片？不可恢复。')) return;
@@ -754,10 +802,11 @@
 
     // 所有页竖向拼接，滚动天然连续
     vStage.innerHTML = imgs.map((x, i) =>
-      '<img class="sheet" data-idx="' + i + '" src="' + esc(x.url) + '" alt=""' +
+      '<img class="sheet" data-idx="' + i + '" data-src="' + esc(x.url) + '" src="' + esc(x.url) + '" alt=""' +
       ' referrerpolicy="no-referrer" loading="' + (i < 2 ? 'eager' : 'lazy') + '"/>'
     ).join('');
 
+    vStage.querySelectorAll('img.sheet').forEach(attachSheetRetry);
     applyZoom();
 
     vThumbs.innerHTML = '';
@@ -774,6 +823,31 @@
       if (!img.complete) img.addEventListener('load', updateActivePage, { once: true });
     });
     updateActivePage();
+  }
+
+  // 单页加载失败：就地插入「重新加载」，只重拉这一页
+  function attachSheetRetry(img) {
+    img.addEventListener('error', () => {
+      if (img.nextElementSibling && img.nextElementSibling.classList.contains('sheet-fail')) return;
+      img.style.display = 'none';
+      const note = document.createElement('div');
+      note.className = 'sheet-fail';
+      const label = document.createElement('div');
+      label.textContent = '\u7b2c ' + (Number(img.dataset.idx) + 1) + ' \u9875\u52a0\u8f7d\u5931\u8d25';
+      const btn = document.createElement('button');
+      btn.className = 'retry-btn';
+      btn.textContent = '\u27f3 \u91cd\u65b0\u52a0\u8f7d';
+      btn.addEventListener('click', () => {
+        btn.disabled = true; btn.textContent = '\u52a0\u8f7d\u4e2d\u2026';
+        const raw = img.dataset.src || img.src;
+        img.onload = () => { note.remove(); img.style.display = ''; applyZoom(); };
+        img.onerror = () => { btn.disabled = false; btn.textContent = '\u27f3 \u91cd\u65b0\u52a0\u8f7d'; };
+        img.src = raw + (raw.includes('?') ? '&' : '?') + 'r=' + Date.now();
+      });
+      note.appendChild(label);
+      note.appendChild(btn);
+      img.after(note);
+    });
   }
 
   function scrollToSheet(i) {
